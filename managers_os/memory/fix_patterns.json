@@ -1,0 +1,26 @@
+{
+  "b0d174e28894": {
+    "error_hash": "b0d174e28894",
+    "error_snippet": "The output \"0uae72mc\" contains digits and lowercase letters, but the test input includes `--no-symbols` which is not a defined flag in the SPEC. The SPEC does not list `--no-symbols`; it only defines",
+    "file_type": "password_generator",
+    "project_type": "python_backend",
+    "actual_fix": "Resolved at Level 2: This task has failed 1 times. Error history:\n\nAttempt 1: The output \"0uae72mc\" contains digits and lowercase letters, bu",
+    "fix_code_pattern": "",
+    "times_seen": 1,
+    "times_fixed": 1,
+    "first_seen": 1774976610.8585062,
+    "last_seen": 1774976610.8585062
+  },
+  "aed1a1dc7c34": {
+    "error_hash": "aed1a1dc7c34",
+    "error_snippet": "Code execution failed: Traceback (most recent call last):\n  File \"<file>\", line N, in <module>\n    from pydantic import BaseSettings, Field\n  File \"<file>\", line N, in __getattr__\n    return _getattr_",
+    "file_type": "requirements",
+    "project_type": "fastapi",
+    "actual_fix": "Resolved at Level 2: This task has failed 1 times. Error history:\n\nAttempt 1: Code execution failed: Traceback (most recent call last):\n  Fil",
+    "fix_code_pattern": "",
+    "times_seen": 1,
+    "times_fixed": 1,
+    "first_seen": 1775043249.8640444,
+    "last_seen": 1775043249.8640444
+  }
+}

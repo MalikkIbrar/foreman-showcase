@@ -1,0 +1,15 @@
+venv/
+frontend/node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.env
+managers_os/workspace/
+backend.log
+*.log
+*.db
+audit_final.log
+venv2/
+managers_os/config/settings.json
+managers_os/config/api_keys.json
+docs/video/

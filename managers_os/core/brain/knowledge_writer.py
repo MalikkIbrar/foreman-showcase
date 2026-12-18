@@ -1,0 +1,175 @@
+"""KnowledgeWriter — generates new skill .md files from successful healing events.
+
+When a task fails and self-healing fixes it at Level 2+, the fix represents
+new knowledge: "in this situation, this approach works." KnowledgeWriter
+captures that knowledge as a structured .md skill file so future projects
+benefit from it automatically.
+
+Storage: managers_os/skills/learned/ (separate from hand-written core/ skills)
+Deduplication: TF-IDF similarity check — if a very similar skill exists (>0.85),
+  update the existing one instead of creating a duplicate.
+"""
+
+import hashlib
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+_LEARNED_SKILLS_DIR = Path(__file__).parent.parent.parent / "skills" / "learned"
+_SIMILARITY_THRESHOLD = 0.85
+
+
+def _slugify(text: str) -> str:
+    """Convert text to a safe filename slug."""
+    text = text.lower().strip()
+    text = re.sub(r"[^a-z0-9\s-]", "", text)
+    text = re.sub(r"\s+", "-", text)
+    return text[:60].strip("-")
+
+
+def _tfidf_similarity(text_a: str, text_b: str) -> float:
+    """Compute TF-IDF cosine similarity between two texts."""
+    try:
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.metrics.pairwise import cosine_similarity
+        vec = TfidfVectorizer(min_df=1, stop_words="english")
+        matrix = vec.fit_transform([text_a, text_b])
+        return float(cosine_similarity(matrix[0:1], matrix[1:2])[0][0])
+    except Exception:
+        # Fallback: Jaccard on words
+        a_words = set(text_a.lower().split())
+        b_words = set(text_b.lower().split())
+        if not a_words or not b_words:
+            return 0.0
+        return len(a_words & b_words) / len(a_words | b_words)
+
+
+class KnowledgeWriter:
+    """Generates and persists skill .md files from successful healing events."""
+
+    def __init__(self):
+        _LEARNED_SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+
+    def generate_skill_from_healing(
+        self,
+        task: dict,
+        error_message: str,
+        fix_description: str,
+        healing_level: int,
+        project_type: str = "",
+    ) -> Optional[str]:
+        """Generate a skill .md file from a successful healing event.
+
+        Args:
+            task: The task dict that was healed
+            error_message: The error that triggered healing
+            fix_description: What the fix did (from feedback string)
+            healing_level: Which level (2-5) resolved it
+            project_type: e.g. "fastapi", "cli", "django"
+
+        Returns:
+            Path to the written skill file, or None if skipped (duplicate).
+        """
+        if not error_message or not fix_description:
+            return None
+
+        # Build skill content
+        task_title = task.get("title", "Unknown Task")
+        file_type = Path(task.get("files_owned", ["unknown"])[0]).stem if task.get("files_owned") else "unknown"
+
+        skill_name = f"{file_type} {_slugify(error_message[:40])}"
+        skill_content = self._format_skill(
+            name=skill_name,
+            problem=error_message[:300],
+            solution=fix_description[:500],
+            task_title=task_title,
+            file_type=file_type,
+            project_type=project_type,
+            healing_level=healing_level,
+        )
+
+        # Deduplication check
+        existing_path = self._find_similar_skill(skill_content)
+        if existing_path:
+            # Update existing skill's success count
+            self._increment_success_count(existing_path)
+            logger.info(f"[knowledge] Updated existing skill: {existing_path.name}")
+            return str(existing_path)
+
+        # Write new skill file
+        slug = _slugify(f"{file_type}-{error_message[:30]}")
+        ts = str(int(time.time()))[-6:]
+        filename = f"{slug}-{ts}.md"
+        skill_path = _LEARNED_SKILLS_DIR / filename
+
+        try:
+            skill_path.write_text(skill_content, encoding="utf-8")
+            logger.info(f"[knowledge] Wrote new skill: {filename}")
+            return str(skill_path)
+        except Exception as e:
+            logger.warning(f"[knowledge] Could not write skill file: {e}")
+            return None
+
+    def _format_skill(
+        self,
+        name: str,
+        problem: str,
+        solution: str,
+        task_title: str,
+        file_type: str,
+        project_type: str,
+        healing_level: int,
+    ) -> str:
+        """Format skill as a structured markdown file."""
+        return f"""# Skill: {name}
+
+## Problem Pattern
+{problem}
+
+## Solution
+{solution}
+
+## Context
+- File type: {file_type}
+- Project type: {project_type or "general"}
+- Discovered at healing level: {healing_level}
+- Task: {task_title}
+
+## Tags
+{file_type}, {project_type or "general"}, healing-level-{healing_level}
+
+## Success Count
+1
+
+## Source
+auto-generated by KnowledgeWriter from healing event
+"""
+
+    def _find_similar_skill(self, new_content: str) -> Optional[Path]:
+        """Find an existing skill with similarity > threshold."""
+        for existing_file in _LEARNED_SKILLS_DIR.glob("*.md"):
+            try:
+                existing_content = existing_file.read_text(encoding="utf-8")
+                sim = _tfidf_similarity(new_content, existing_content)
+                if sim >= _SIMILARITY_THRESHOLD:
+                    return existing_file
+            except Exception:
+                pass
+        return None
+
+    def _increment_success_count(self, skill_path: Path) -> None:
+        """Increment the success count in an existing skill file."""
+        try:
+            content = skill_path.read_text(encoding="utf-8")
+            content = re.sub(
+                r"## Success Count\n(\d+)",
+                lambda m: f"## Success Count\n{int(m.group(1)) + 1}",
+                content,
+            )
+            skill_path.write_text(content, encoding="utf-8")
+        except Exception as e:
+            logger.warning(f"[knowledge] Could not update success count: {e}")
