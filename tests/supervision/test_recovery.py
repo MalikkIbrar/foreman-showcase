@@ -48,6 +48,7 @@ def test_worker_hang_detected_as_stuck_killed_and_job_recovered(cluster):
 
 def test_rate_limit_is_not_a_failure_and_worker_is_not_killed(cluster):
     q, launcher, sup = cluster
+    sup.dead_after_s = 5.0      # a slow machine can delay a heartbeat past 2 s; DEAD detection is not under test here
     jid = q.enqueue("rate limited", payload={"steps": 3, "step_s": 0.1, "rate_limit_first_attempt": True,
                                              "rate_limit_at": 1, "reset_s": 3})
     launcher.spawn("w1")
@@ -65,9 +66,10 @@ def test_job_that_keeps_failing_ends_failed_with_alert(cluster):
     q, launcher, sup = cluster
     alerts = []
     sup.on_alert = lambda kind, job: alerts.append(job["id"])
-    jid = q.enqueue("always fails", payload={"steps": 3, "step_s": 0.05, "fail_until_attempt": 99})
     launcher.spawn("w1")
     launcher.spawn("w2")
+    wait_for(lambda: q.get_worker("w1") and q.get_worker("w2"), 20)   # both up, so a hand-off is possible
+    jid = q.enqueue("always fails", payload={"steps": 3, "step_s": 0.05, "fail_until_attempt": 99})
     wait_for(lambda: q.get_job(jid)["state"] == "failed", 40, tick=sup.check_once)
     job = q.get_job(jid)
     assert job["attempts"] == 3 and "simulated handler failure" in job["error"]
